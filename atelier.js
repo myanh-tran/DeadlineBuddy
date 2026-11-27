@@ -2,6 +2,7 @@ const ATELIER_KEY = 'deadline-buddy-atelier';
 let atelierTab = 'today';
 let atelierCat = null;
 let atelierArmed = false;
+let atelierGoalDraft = null;
 
 function emptyAtelier() {
   return {
@@ -21,8 +22,18 @@ function emptyAtelier() {
     },
     pending: [],
     reveal: null,
+    goal: null,
     updatedAt: null
   };
+}
+
+function normalizeAtelierGoal(goal) {
+  if (!goal || typeof goal !== 'object' || !globalThis.AtelierLib) return null;
+  const L = AtelierLib;
+  if (goal.type === 'pc') return { type: 'pc' };
+  if (goal.type === 'kit' && L.KITS.some(kit => kit.id === goal.kitId)) return { type: 'kit', kitId: goal.kitId };
+  if (goal.type === 'switch' && L.FEEL_LABEL[goal.feel] && L.SOUND_LABEL[goal.sound] && L.KIND_LABEL[goal.kind]) return { type: 'switch', feel: goal.feel, sound: goal.sound, kind: goal.kind };
+  return null;
 }
 
 function atelierState() {
@@ -44,7 +55,8 @@ function atelierState() {
     bonus: { ...base.bonus, ...(saved.bonus || {}) },
     pity: { ...base.pity, ...(saved.pity || {}) },
     setup,
-    draft: { ...base.draft, ...(saved.draft || {}) }
+    draft: { ...base.draft, ...(saved.draft || {}) },
+    goal: normalizeAtelierGoal(saved.goal)
   };
 }
 
@@ -210,6 +222,20 @@ function atelierOpen(all) {
   renderAtelier();
 }
 
+const ATELIER_SPRITE = {
+  cpu: 'cpu', gpu: 'gpu', motherboard: 'motherboard', ram: 'ram', storage: 'storage', psu: 'psu',
+  pc_case: 'pc_case', cooler: 'cooler', fan: 'fan', switch: 'switch', kb_case: 'kb_case', plate: 'plate',
+  monitor: 'monitor', mouse: 'mouse', headphone: 'headphone', iem: 'iem', desk: 'desk', chair: 'chair',
+  speaker: 'speaker', arm: 'arm', mecha_part: 'mecha', keycap: 'keycap'
+};
+
+function atelierSpriteHtml(kind, rarity) {
+  const file = ATELIER_SPRITE[kind];
+  if (!file) return '';
+  const tier = ['common', 'rare', 'epic', 'legendary'].includes(rarity) ? rarity : 'common';
+  return `<img class="atelier-sprite" data-rarity="${tier}" src="sprites/${file}.jpg" alt="" height="48">`;
+}
+
 function atelierItemMeta(item) {
   const L = AtelierLib;
   const bits = [L.RARITY_LABEL[item.rarity]];
@@ -349,6 +375,64 @@ function atelierDeskHtml(bag) {
   return `${atelierScene(bag)}<ul class="atelier-notes">${notes.map(note => `<li>${escapeHtml(note)}</li>`).join('')}</ul>`;
 }
 
+function atelierGoalHtml(bag) {
+  const L = AtelierLib;
+  const goal = bag.goal;
+  if (!goal) {
+    const kitOptions = [...new Set(L.KITS.map(kit => kit.brand))].map(brand => `<optgroup label="${escapeHtml(brand)}">${L.KITS.filter(kit => kit.brand === brand).map(kit => `<option value="${escapeHtml(kit.id)}">${escapeHtml(kit.name)}</option>`).join('')}</optgroup>`).join('');
+    const feelOptions = Object.entries(L.FEEL_LABEL).map(([id, label]) => `<option value="${escapeHtml(id)}">${escapeHtml(label)}</option>`).join('');
+    const soundOptions = Object.entries(L.SOUND_LABEL).map(([id, label]) => `<option value="${escapeHtml(id)}">${escapeHtml(label)}</option>`).join('');
+    const kindOptions = Object.entries(L.KIND_LABEL).map(([id, label]) => `<option value="${escapeHtml(id)}">${escapeHtml(label)}</option>`).join('');
+    return `<section class="atelier-block"><h3>Mục tiêu</h3>
+      <div class="atelier-actions">
+        <button type="button" class="secondary-button ${atelierGoalDraft === 'kit' ? 'selected' : ''}" data-atelier-goal="kit">Kit Gundam</button>
+        <button type="button" class="secondary-button" data-atelier-goal="pc">PC đủ máy</button>
+        <button type="button" class="secondary-button ${atelierGoalDraft === 'switch' ? 'selected' : ''}" data-atelier-goal="switch">Bộ switch</button>
+      </div>
+      ${atelierGoalDraft === 'kit' ? `<label class="atelier-pick"><p>Chọn kit</p><select class="form-control" id="atelierGoalKit"><option value="">Chọn kit</option>${kitOptions}</select></label>` : ''}
+      ${atelierGoalDraft === 'switch' ? `<div class="atelier-pick"><p>Cảm giác</p><select class="form-control" id="atelierGoalFeel">${feelOptions}</select><p>Tiếng</p><select class="form-control" id="atelierGoalSound">${soundOptions}</select><p>Loại phím</p><select class="form-control" id="atelierGoalKind">${kindOptions}</select><button type="button" class="secondary-button" data-atelier-goal-save="switch">Chọn bộ này</button></div>` : ''}
+    </section>`;
+  }
+  let title = '';
+  let progress = '';
+  let missing = [];
+  let done = false;
+  let note = '';
+  if (goal.type === 'kit') {
+    const kit = L.KITS.find(entry => entry.id === goal.kitId);
+    const parts = L.kitParts(goal.kitId);
+    const absent = parts.filter(part => !(bag.stock[part.id] > 0));
+    title = kit ? kit.name : 'Kit Gundam';
+    progress = `${parts.length - absent.length}/${parts.length}`;
+    missing = absent.map(part => part.name);
+    done = L.kitComplete(goal.kitId, bag.stock);
+  } else if (goal.type === 'pc') {
+    const required = L.PC_FIELDS.filter(field => field.required);
+    const absent = required.filter(field => !bag.setup.pc[field.key]);
+    title = 'PC đủ máy';
+    progress = `${required.length - absent.length}/${required.length}`;
+    missing = absent.map(field => field.label);
+    done = L.pcComplete(bag.setup);
+  } else {
+    title = `${L.FEEL_LABEL[goal.feel]} · ${L.SOUND_LABEL[goal.sound]} · ${L.KIND_LABEL[goal.kind]}`;
+    const caseItem = L.getItem(bag.setup.kbCaseId);
+    if (!caseItem || !caseItem.layout) note = 'Chưa có bàn phím để so.';
+    else {
+      const need = L.layoutKeys(caseItem.layout).length;
+      const have = L.itemsIn('switch').filter(item => item.feel === goal.feel && item.sound === goal.sound && item.kbKind === goal.kind).reduce((sum, item) => sum + (Number(bag.stock[item.id]) || 0), 0);
+      progress = `${have}/${need}`;
+      done = have >= need;
+      if (!done) note = `Còn thiếu ${need - have} switch.`;
+    }
+  }
+  const missingList = missing.length ? `<ul class="atelier-list">${missing.map(name => `<li><span><strong>${escapeHtml(name)}</strong></span></li>`).join('')}</ul>` : '';
+  return `<section class="atelier-block"><h3>Mục tiêu</h3>
+    <p><strong>${escapeHtml(title)}</strong>${progress ? ` · ${escapeHtml(progress)}` : ''}</p>
+    ${done ? '<p class="atelier-good">Đã đủ.</p>' : ''}${note ? `<p class="atelier-muted">${escapeHtml(note)}</p>` : ''}${missingList}
+    <button type="button" class="secondary-button" data-atelier-goal-clear>Bỏ mục tiêu</button>
+  </section>`;
+}
+
 function atelierShopHtml(bag) {
   const L = AtelierLib;
   const setup = bag.setup;
@@ -367,7 +451,7 @@ function atelierShopHtml(bag) {
     return `<button type="button" class="atelier-chip ${setup.mechaKitId === kit.id ? 'selected' : ''}" data-atelier-mecha="${escapeHtml(kit.id)}" ${done ? '' : 'disabled'}><strong>${escapeHtml(kit.name)}</strong><small>${L.formatPrice(kit.price)} · ${have}/8 mảnh ${done ? '· trưng được' : '· chưa đủ'}</small></button>`;
   }).join('')}</section>`).join('');
   const kbNote = caseLayout ? `${atelierKeyGrid(caseLayout, 'md')}<p class="atelier-muted">${escapeHtml(L.LAYOUT_LABEL[caseLayout])} · ${escapeHtml(L.KIND_LABEL[caseKind])} · switch ${L.bestSwitch(caseLayout, stock, caseKind).have}/${L.bestSwitch(caseLayout, stock, caseKind).need}</p>` : '';
-  return `<section class="atelier-block"><h3>Bàn và ghế</h3>${atelierPick('Bàn', atelierOwned(stock, 'desk'), setup.deskId, 'deskId', stock)}${atelierPick('Ghế', atelierOwned(stock, 'chair'), setup.chairId, 'chairId', stock)}</section>
+  return `${atelierGoalHtml(bag)}<section class="atelier-block"><h3>Bàn và ghế</h3>${atelierPick('Bàn', atelierOwned(stock, 'desk'), setup.deskId, 'deskId', stock)}${atelierPick('Ghế', atelierOwned(stock, 'chair'), setup.chairId, 'chairId', stock)}</section>
     <section class="atelier-block"><h3>Mặt bàn</h3>${atelierPick('Lót chuột', atelierOwned(stock, 'mousepad'), setup.mousepadId, 'mousepadId', stock)}${atelierPick('Kê tay', atelierOwned(stock, 'wrist'), setup.wristId, 'wristId', stock)}${atelierPick('Webcam', atelierOwned(stock, 'webcam'), setup.webcamId, 'webcamId', stock)}${atelierPick('Mic', atelierOwned(stock, 'mic'), setup.micId, 'micId', stock)}${atelierPick('Dock', atelierOwned(stock, 'dock'), setup.dockId, 'dockId', stock)}${atelierPick('Chân tai', atelierOwned(stock, 'stand'), setup.standId, 'standId', stock)}</section>
     <section class="atelier-block"><h3>Màn hình</h3><p class="atelier-muted">${slots === 0 ? 'Cần arm trước.' : slots === 1 ? 'Arm này gắn được một màn.' : 'Arm đôi gắn được hai màn.'}</p>${atelierPick('Arm', atelierOwned(stock, 'arm'), setup.armId, 'armId', stock)}${atelierPick('Màn trái', atelierOwned(stock, 'monitor'), setup.monitorIds[0], 'monitor:0', stock)}${slots === 2 ? atelierPick('Màn phải', atelierOwned(stock, 'monitor'), setup.monitorIds[1], 'monitor:1', stock) : ''}</section>
     <section class="atelier-block"><h3>PC</h3>${L.PC_FIELDS.map(field => atelierPick(field.required ? field.label : `${field.label} (tuỳ)`, atelierOwned(stock, field.category), setup.pc[field.key], `pc:${field.key}`, stock)).join('')}<p class="${L.pcComplete(setup) ? 'atelier-good' : 'atelier-muted'}">${L.pcComplete(setup) ? 'Đủ bộ để bật thùng.' : 'Còn thiếu linh kiện chính.'}</p></section>
@@ -404,9 +488,9 @@ function atelierBagHtml(bag) {
   const lists = groups.map(group => {
     const items = group.cats.flatMap(cat => L.itemsIn(cat).filter(item => (bag.stock[item.id] || 0) > 0));
     if (!items.length) return '';
-    return `<section class="atelier-block"><h3>${group.title}</h3><ul class="atelier-list">${items.map(item => `<li><span><strong>${escapeHtml(item.name)}</strong><small class="rarity-${item.rarity}">${escapeHtml(atelierItemMeta(item))}</small></span><b>${bag.stock[item.id]}</b></li>`).join('')}</ul></section>`;
+    return `<section class="atelier-block"><h3>${group.title}</h3><ul class="atelier-list">${items.map(item => `<li>${atelierSpriteHtml(item.category, item.rarity)}<span><strong>${escapeHtml(item.name)}</strong><small class="rarity-${item.rarity}">${escapeHtml(atelierItemMeta(item))}</small></span><b>${bag.stock[item.id]}</b></li>`).join('')}</ul></section>`;
   }).join('');
-  const capList = caps.size ? `<ul class="atelier-list">${[...caps.values()].map(row => `<li><span>${escapeHtml(row.label)}</span><b>${row.qty}</b></li>`).join('')}</ul>` : '<p class="atelier-muted">Chưa rơi phím nào.</p>';
+  const capList = caps.size ? `<ul class="atelier-list">${[...caps.values()].map(row => `<li>${atelierSpriteHtml('keycap', 'common')}<span>${escapeHtml(row.label)}</span><b>${row.qty}</b></li>`).join('')}</ul>` : '<p class="atelier-muted">Chưa rơi phím nào.</p>';
   return `${lists}<section class="atelier-block"><h3>Keycap</h3>${capList}</section>`;
 }
 
@@ -441,13 +525,24 @@ function atelierRevealHtml(bag) {
   if (!bag.reveal || !bag.reveal.length) return '';
   const L = AtelierLib;
   const rows = bag.reveal.map(drop => {
+    const rarity = L.RARITY_LABEL[drop.rarity] || '';
+    let line;
+    let spriteKind = 'keycap';
     if (drop.kind === 'item') {
       const item = L.getItem(drop.itemId);
-      return `<li><strong>${escapeHtml(item ? item.name : 'Món')}${drop.qty > 1 ? ` ×${drop.qty}` : ''}</strong><small class="rarity-${drop.rarity}">${escapeHtml(L.RARITY_LABEL[drop.rarity])}</small></li>`;
+      const category = item && L.CATEGORY_LABEL[item.category] ? L.CATEGORY_LABEL[item.category] : 'Món';
+      const name = item ? item.name : 'Món';
+      line = `${category}: ${name} - ${rarity}`;
+      if (drop.qty > 1) line += ` ×${drop.qty}`;
+      spriteKind = item && item.category;
+    } else {
+      const caps = drop.caps || [];
+      const shine = caps.filter(cap => cap.shine).length;
+      line = `Keycap: ${caps.length} phím - ${rarity}`;
+      if (shine) line += ` · ${shine} xuyên LED`;
     }
-    const shine = drop.caps.filter(cap => cap.shine).length;
-    const swatches = drop.caps.slice(0, 18).map(cap => `<span style="background:${cap.color}">${escapeHtml(cap.key)}</span>`).join('');
-    return `<li><strong>${drop.caps.length} keycap</strong><small class="rarity-${drop.rarity}">${escapeHtml(L.RARITY_LABEL[drop.rarity])}${shine ? ` · ${shine} xuyên LED` : ''}</small><div class="cap-swatches">${swatches}</div></li>`;
+    const sprite = atelierSpriteHtml(spriteKind, drop.rarity);
+    return `<li>${sprite}<span>${escapeHtml(line)}</span></li>`;
   }).join('');
   return `<div class="atelier-reveal"><section><h3>Rương mở</h3><ul>${rows}</ul><button type="button" class="primary-button" data-atelier-dismiss>Cất vào kho</button></section></div>`;
 }
@@ -542,14 +637,38 @@ function wireAtelier() {
   if (!root || root.dataset.wired) return;
   root.dataset.wired = '1';
   root.addEventListener('click', event => {
-    const node = event.target.closest('[data-atelier-tab],[data-atelier-open],[data-atelier-reset],[data-atelier-pick],[data-atelier-audio],[data-atelier-speaker],[data-atelier-light],[data-atelier-mecha],[data-atelier-codex],[data-atelier-dismiss]');
+    const node = event.target.closest('[data-atelier-tab],[data-atelier-open],[data-atelier-reset],[data-atelier-pick],[data-atelier-audio],[data-atelier-speaker],[data-atelier-light],[data-atelier-mecha],[data-atelier-codex],[data-atelier-dismiss],[data-atelier-goal],[data-atelier-goal-clear],[data-atelier-goal-save]');
     if (!node) return;
+    if (node.dataset.atelierGoal) {
+      if (node.dataset.atelierGoal === 'pc') {
+        const bag = atelierState();
+        bag.goal = { type: 'pc' };
+        atelierGoalDraft = null;
+        writeAtelier(bag);
+      } else atelierGoalDraft = node.dataset.atelierGoal;
+      renderAtelier();
+      return;
+    }
+    if (node.hasAttribute('data-atelier-goal-clear')) {
+      const bag = atelierState();
+      bag.goal = null;
+      atelierGoalDraft = null;
+      writeAtelier(bag);
+      renderAtelier();
+      return;
+    }
+    if (node.dataset.atelierGoalSave === 'switch') {
+      const bag = atelierState();
+      bag.goal = normalizeAtelierGoal({ type: 'switch', feel: $('atelierGoalFeel').value, sound: $('atelierGoalSound').value, kind: $('atelierGoalKind').value });
+      if (bag.goal) { atelierGoalDraft = null; writeAtelier(bag); renderAtelier(); }
+      return;
+    }
     if (node.dataset.atelierTab) { atelierTab = node.dataset.atelierTab; atelierArmed = false; renderAtelier(); return; }
     if (node.dataset.atelierOpen) { atelierOpen(node.dataset.atelierOpen === 'all'); return; }
     if (node.hasAttribute('data-atelier-dismiss')) { const bag = atelierState(); bag.reveal = null; writeAtelier(bag); renderAtelier(); return; }
     if (node.hasAttribute('data-atelier-reset')) {
       if (!atelierArmed) { atelierArmed = true; renderAtelier(); return; }
-      writeAtelier(emptyAtelier()); atelierArmed = false; atelierTab = 'today'; atelierCat = null; renderAtelier(); showToast('Đã xoá kho Atelier.'); return;
+      writeAtelier(emptyAtelier()); atelierArmed = false; atelierTab = 'today'; atelierCat = null; atelierGoalDraft = null; renderAtelier(); showToast('Đã xoá kho Atelier.'); return;
     }
     if (node.dataset.atelierCodex !== undefined) { atelierCat = node.dataset.atelierCodex || null; renderAtelier(); return; }
     const bag = atelierState();
@@ -558,6 +677,15 @@ function wireAtelier() {
     else if (node.hasAttribute('data-atelier-speaker')) atelierToggleSpeaker(bag, node.dataset.atelierId);
     else if (node.hasAttribute('data-atelier-light')) atelierToggleLight(bag, node.dataset.atelierId);
     else if (node.dataset.atelierMecha) bag.setup.mechaKitId = bag.setup.mechaKitId === node.dataset.atelierMecha ? null : node.dataset.atelierMecha;
+    writeAtelier(bag);
+    renderAtelier();
+  });
+  root.addEventListener('change', event => {
+    if (event.target.id !== 'atelierGoalKit' || !event.target.value) return;
+    const bag = atelierState();
+    bag.goal = normalizeAtelierGoal({ type: 'kit', kitId: event.target.value });
+    if (!bag.goal) return;
+    atelierGoalDraft = null;
     writeAtelier(bag);
     renderAtelier();
   });
