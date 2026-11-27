@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=23">
+  <link rel="stylesheet" href="styles.css?v=24">
 </head>
 <body data-theme="light">
   <div class="app-shell">
@@ -134,7 +134,10 @@
               <h3 id="monthAgendaTitle">Deadline trong ngày</h3>
               <p id="monthAgendaSubtitle">Chọn một ngày trên lịch.</p>
             </div>
-            <button class="primary-button" id="addTaskOnDateBtn">Thêm task ngày này</button>
+            <div class="month-agenda-actions">
+              <button class="secondary-button" id="planImportBtn" type="button">Nhập lịch nhanh</button>
+              <button class="primary-button" id="addTaskOnDateBtn">Thêm task ngày này</button>
+            </div>
           </div>
           <div id="monthAgendaTasks" class="month-agenda-tasks"></div>
         </section>
@@ -414,6 +417,27 @@
     </section>
   </div>
 
+  <div class="modal-backdrop" id="planModal" hidden>
+    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="planModalTitle">
+      <div class="modal-header">
+        <div>
+          <span class="modal-kicker">Lịch</span>
+          <h2 id="planModalTitle">Nhập lịch nhanh</h2>
+        </div>
+        <button class="close-button" data-close="planModal" type="button" aria-label="Đóng">×</button>
+      </div>
+      <form id="planForm">
+        <label class="field-label" for="planLines">Dán nhiều dòng</label>
+        <textarea class="form-control dump-lines" id="planLines" rows="8" placeholder="25/11:&#10;BTVN giải tích&#10;ôn mmt 17h&#10;2/12:&#10;ktra gk"></textarea>
+        <div id="planPreview" class="plan-preview"></div>
+        <div class="modal-actions">
+          <button type="button" class="secondary-button" data-close="planModal">Hủy</button>
+          <button type="submit" class="primary-button" id="planCreateBtn">Tạo</button>
+        </div>
+      </form>
+    </section>
+  </div>
+
   <div class="modal-backdrop" id="dumpModal" hidden>
     <section class="modal" role="dialog" aria-modal="true" aria-labelledby="dumpModalTitle">
       <div class="modal-header">
@@ -525,6 +549,6 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="atelier-lib.js?v=2"></script>
   <script src="atelier.js?v=6"></script>
-  <script src="app.js?v=35"></script>
+  <script src="app.js?v=37"></script>
 </body>
 </html>

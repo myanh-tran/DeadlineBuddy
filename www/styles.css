@@ -824,6 +824,11 @@ textarea:focus-visible {
   text-transform: capitalize;
 }
 .month-agenda-head p { margin: 0; color: var(--muted); }
+.month-agenda-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.plan-preview { margin-top: 14px; display: grid; gap: 12px; }
+.plan-preview h3 { margin: 0; font-size: 1rem; text-transform: capitalize; }
+.plan-preview ul { margin: 4px 0 0; padding-left: 18px; }
+.plan-preview li { margin: 2px 0; }
 .month-agenda-task {
   display: flex;
   align-items: center;
